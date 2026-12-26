@@ -137,9 +137,7 @@ Messages in the chat history can have different types:
 
 ### Testing
 
-- **Mock server**: `src/ui/__tests__/mockRemoteServer.ts`
-  - Complete mock implementation for testing
-  - Simulates streaming and message processing
+- `src/ui/__tests__/TUIChat.slashCommands.test.tsx` checks the remote command request body.
 
 ## Features
 

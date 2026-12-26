@@ -6,216 +6,87 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FileWatcher } from "./fileWatcher.js";
 
+// Keep the native watcher. Capture its handle so filter tests can dispatch
+// known events without depending on when the OS coalesces notifications.
+vi.mock("fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("fs")>();
+  return { ...actual, watch: vi.fn(actual.watch) };
+});
+
 describe("FileWatcher", () => {
   let tempDir: string;
   let watcher: FileWatcher;
 
   beforeEach(() => {
-    // Create a temporary directory for testing
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "filewatcher-test-"));
-    watcher = new FileWatcher({
-      debounceMs: 100, // Shorter debounce for tests
-      maxDepth: 2,
-    });
+    fs.mkdirSync(path.join(tempDir, "node_modules"));
+    watcher = new FileWatcher({ debounceMs: 100, maxDepth: 2 });
+    vi.mocked(fs.watch).mockClear();
+    vi.useFakeTimers();
+    watcher.startWatching(tempDir);
+    expect(watcher.getLastErrorCode()).toBeNull();
+    expect(watcher.isActive()).toBe(true);
+    vi.advanceTimersByTime(50);
   });
 
   afterEach(() => {
     watcher.destroy();
-    // Clean up temp directory
-    if (fs.existsSync(tempDir)) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    }
+    vi.useRealTimers();
+    fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 3 });
   });
 
-  it.skip("should detect when new files are created", async () => {
-    const callback = vi.fn();
-    watcher.onChange(callback);
-    watcher.startWatching(tempDir);
-
-    // Create a new file
-    const testFile = path.join(tempDir, "test.txt");
-    fs.writeFileSync(testFile, "test content");
-
-    // Wait for debounce
-    await new Promise((resolve) => setTimeout(resolve, 150));
-
-    expect(callback).toHaveBeenCalled();
-  });
-
-  it.skip("should detect when files are deleted", async () => {
-    // Create a file first
-    const testFile = path.join(tempDir, "test.txt");
-    fs.writeFileSync(testFile, "test content");
-
-    const callback = vi.fn();
-    watcher.onChange(callback);
-    watcher.startWatching(tempDir);
-
-    // Delete the file
-    fs.unlinkSync(testFile);
-
-    // Wait for debounce
-    await new Promise((resolve) => setTimeout(resolve, 150));
-
-    expect(callback).toHaveBeenCalled();
-  });
-
-  it("should ignore paths that match ignore patterns", async () => {
-    // Pre-create the node_modules directory to avoid directory creation events
-    const nodeModulesDir = path.join(tempDir, "node_modules");
-    fs.mkdirSync(nodeModulesDir);
-
-    const callback = vi.fn();
-    watcher.onChange(callback);
-    watcher.startWatching(tempDir);
-
-    // Wait longer to ensure watcher is fully initialized and settled
-    // Increase timeout for CI environments where file system events may be slower
-    // Account for the 50ms initialization delay plus extra time for CI
-    await new Promise((resolve) => setTimeout(resolve, 600));
-
-    // Reset the callback mock to ignore any initialization events
-    callback.mockClear();
-
-    // Create a file in node_modules (should be ignored)
-    const testFile = path.join(nodeModulesDir, "test.js");
-    fs.writeFileSync(testFile, "test content");
-
-    // Wait for debounce with longer timeout for CI environments
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    // Should not have been called because node_modules is ignored
-    expect(callback).not.toHaveBeenCalled();
-  });
-
-  it("should ignore files matching wildcard patterns like **/*.tmp", async () => {
-    const callback = vi.fn();
-    watcher.onChange(callback);
-    watcher.startWatching(tempDir);
-
-    // Wait for watcher to initialize with longer timeout for CI
-    // Account for the 50ms initialization delay plus extra time for CI
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    callback.mockClear();
-
-    // Create a .tmp file (should be ignored by **/*.tmp pattern)
-    const tmpFile = path.join(tempDir, "test.tmp");
-    fs.writeFileSync(tmpFile, "temporary content");
-
-    // Create a .log file (should be ignored by **/*.log pattern)
-    const logFile = path.join(tempDir, "debug.log");
-    fs.writeFileSync(logFile, "log content");
-
-    // Create a .min.js file (should be ignored by **/*.min.js pattern)
-    const minJsFile = path.join(tempDir, "bundle.min.js");
-    fs.writeFileSync(minJsFile, "minified js");
-
-    // Wait for debounce with longer timeout for CI
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    // Should not have been called because all files match ignore patterns
-    expect(callback).not.toHaveBeenCalled();
-  });
-
-  it("should ignore specific files like .DS_Store", async () => {
-    const callback = vi.fn();
-    watcher.onChange(callback);
-    watcher.startWatching(tempDir);
-
-    // Wait for watcher to initialize with longer timeout for CI
-    // Account for the 50ms initialization delay plus extra time for CI
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    callback.mockClear();
-
-    // Create .DS_Store file (should be ignored by **/.DS_Store pattern)
-    const dsStoreFile = path.join(tempDir, ".DS_Store");
-    fs.writeFileSync(dsStoreFile, "ds store content");
-
-    // Wait for debounce with longer timeout for CI
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    // Should not have been called because .DS_Store matches ignore pattern
-    expect(callback).not.toHaveBeenCalled();
-  });
-
-  it("should detect files that do not match ignore patterns", async () => {
-    const callback = vi.fn();
-    watcher.onChange(callback);
-    watcher.startWatching(tempDir);
-
-    // If the environment prevents watching (e.g., EMFILE), skip to avoid false negatives
-    const lastError = (watcher as any).getLastErrorCode?.();
-    if (lastError === "EMFILE") {
-      return;
-    }
-
-    // Wait for watcher to initialize with longer timeout for CI
-    // Account for the 50ms initialization delay plus extra time for CI
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    callback.mockClear();
-
-    // Create a .js file (should NOT be ignored)
-    const jsFile = path.join(tempDir, "test.js");
-    fs.writeFileSync(jsFile, 'console.log("hello");');
-
-    // Wait for debounce with longer timeout for CI
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    // If watchers are active and no EMFILE error occurred, the callback should be called
-    if (
-      (watcher as any).isActive?.() &&
-      (watcher as any).getLastErrorCode?.() === null
-    ) {
-      expect(callback).toHaveBeenCalled();
-    }
-  });
-
-  it("should allow unsubscribing from callbacks", async () => {
-    const callback = vi.fn();
-    const unsubscribe = watcher.onChange(callback);
-    watcher.startWatching(tempDir);
-
-    // Unsubscribe
+  it("reports creating and deleting a source file to active subscribers", async () => {
+    vi.useRealTimers();
+    const active = vi.fn();
+    const removed = vi.fn();
+    watcher.onChange(active);
+    const unsubscribe = watcher.onChange(removed);
     unsubscribe();
 
-    // Create a new file
-    const testFile = path.join(tempDir, "test.txt");
-    fs.writeFileSync(testFile, "test content");
+    const file = path.join(tempDir, "test.js");
+    fs.writeFileSync(file, "const a = 1;");
+    await vi.waitFor(() => expect(active).toHaveBeenCalled(), {
+      timeout: 5000,
+    });
 
-    // Wait for debounce
-    await new Promise((resolve) => setTimeout(resolve, 150));
-
-    // Should not have been called because we unsubscribed
-    expect(callback).not.toHaveBeenCalled();
+    active.mockClear();
+    fs.unlinkSync(file);
+    await vi.waitFor(() => expect(active).toHaveBeenCalled(), {
+      timeout: 5000,
+    });
+    expect(removed).not.toHaveBeenCalled();
   });
 
-  describe("shouldIgnorePath method", () => {
-    it("should correctly ignore wildcard file patterns", () => {
-      const watcher = new FileWatcher();
+  it("skips ignored paths and batches changes to source files", () => {
+    // The ignored subdirectory must not get a watcher of its own.
+    expect(fs.watch).toHaveBeenCalledTimes(1);
+    const handle: fs.FSWatcher = vi.mocked(fs.watch).mock.results[0].value;
+    const changed = vi.fn();
+    watcher.onChange(changed);
 
-      // Test the private method by accessing it through prototype
-      const shouldIgnorePath = (watcher as any).shouldIgnorePath.bind(watcher);
+    for (const file of [
+      "file.tmp",
+      "file.log",
+      "bundle.min.js",
+      "styles.min.css",
+      ".DS_Store",
+      "Thumbs.db",
+      "node_modules",
+      "node_modules/package",
+      "dist",
+      ".git",
+    ]) {
+      handle.emit("change", "rename", file);
+    }
+    vi.advanceTimersByTime(100);
+    expect(changed).not.toHaveBeenCalled();
 
-      // Test wildcard file patterns
-      expect(shouldIgnorePath("/some/path/file.tmp")).toBe(true);
-      expect(shouldIgnorePath("/some/path/file.log")).toBe(true);
-      expect(shouldIgnorePath("/some/path/bundle.min.js")).toBe(true);
-      expect(shouldIgnorePath("/some/path/styles.min.css")).toBe(true);
-
-      // Test files that should NOT be ignored
-      expect(shouldIgnorePath("/some/path/file.js")).toBe(false);
-      expect(shouldIgnorePath("/some/path/file.ts")).toBe(false);
-      expect(shouldIgnorePath("/some/path/README.md")).toBe(false);
-
-      // Test specific files
-      expect(shouldIgnorePath("/some/path/.DS_Store")).toBe(true);
-      expect(shouldIgnorePath("/some/path/Thumbs.db")).toBe(true);
-
-      // Test directory patterns
-      expect(shouldIgnorePath("/some/path/node_modules")).toBe(true);
-      expect(shouldIgnorePath("/some/path/node_modules/package")).toBe(true);
-      expect(shouldIgnorePath("/path/dist")).toBe(true);
-      expect(shouldIgnorePath("/path/.git")).toBe(true);
-    });
+    for (const file of ["file.js", "file.ts", "README.md"]) {
+      handle.emit("change", "change", file);
+      vi.advanceTimersByTime(50);
+      expect(changed).not.toHaveBeenCalled();
+    }
+    vi.advanceTimersByTime(50);
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 });

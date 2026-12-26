@@ -1,105 +1,40 @@
-import { render } from "ink-testing-library";
+import { cleanup, render } from "ink-testing-library";
 import React from "react";
+import { afterEach, expect, it, vi } from "vitest";
 
-import { createUITestContext } from "../../test-helpers/ui-test-context.js";
 import { AppRoot } from "../AppRoot.js";
 
-export type TestMode = "local" | "remote";
+type TestMode = "local" | "remote";
 
-// Dummy test to satisfy Vitest
-describe("TUIChat dual mode helper", () => {
-  it("exports helper functions", () => {
-    expect(testBothModes).toBeDefined();
-    expect(renderInMode).toBeDefined();
-    expect(testSingleMode).toBeDefined();
-  });
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
 });
 
-/**
- * Helper to run a test in both local and remote modes
- * This creates two test suites - one for each mode
- */
 export function testBothModes(
   name: string,
   testFn: (mode: TestMode) => void | Promise<void>,
 ) {
-  describe(`${name} [LOCAL MODE]`, () => {
-    let context: any;
-
-    beforeEach(() => {
-      context = createUITestContext({
-        allServicesReady: true,
-        serviceState: "ready",
-      });
-    });
-
-    afterEach(() => {
-      context.cleanup();
-    });
-
-    it("works in local mode", async () => {
-      await testFn("local");
-    });
-  });
-
-  describe(`${name} [REMOTE MODE]`, () => {
-    let context: any;
-
-    beforeEach(() => {
-      context = createUITestContext({
-        allServicesReady: true,
-        serviceState: "ready",
-      });
-    });
-
-    afterEach(() => {
-      context.cleanup();
-    });
-
-    it("works in remote mode", async () => {
-      await testFn("remote");
-    });
-  });
+  it.each(["local", "remote"] as const)(name + " (%s)", testFn);
 }
 
-/**
- * Helper to render TUIChat in the specified mode
- */
-export function renderInMode(mode: TestMode, props?: any) {
-  return render(
-    mode === "remote"
-      ? React.createElement(AppRoot, {
-          remoteUrl: "http://localhost:3000",
-          ...props,
-        })
-      : React.createElement(AppRoot, props),
-  ) as ReturnType<typeof render>; // Explicit type to avoid TypeScript issues
-}
-
-/**
- * Helper to run a test in only one mode
- */
-export function testSingleMode(
-  name: string,
-  mode: TestMode,
-  testFn: () => void | Promise<void>,
+export async function waitForText(
+  lastFrame: () => string | undefined,
+  text: string,
 ) {
-  describe(`${name} [${mode.toUpperCase()} MODE ONLY]`, () => {
-    let context: any;
-
-    beforeEach(() => {
-      context = createUITestContext({
-        allServicesReady: true,
-        serviceState: "ready",
-      });
-    });
-
-    afterEach(() => {
-      context.cleanup();
-    });
-
-    it(`works in ${mode} mode`, async () => {
-      await testFn();
-    });
+  await vi.waitFor(() => expect(lastFrame()).toContain(text), {
+    timeout: 5000,
+    interval: 20,
   });
+}
+
+export function renderInMode(mode: TestMode): ReturnType<typeof render> {
+  if (mode === "remote") {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ isProcessing: false })),
+    );
+    return render(<AppRoot remoteUrl="http://localhost:3000" />);
+  }
+  return render(<AppRoot />);
 }

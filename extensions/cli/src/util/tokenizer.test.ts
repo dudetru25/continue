@@ -161,12 +161,6 @@ describe("tokenizer", () => {
       // 2 (content) + 2 (role) + 4 (context content) + 3 (context name) + 5 (context overhead) = 16
       expect(tokenCount).toBe(16);
     });
-
-    it("should handle errors gracefully", () => {
-      // We'll skip this test for now since mocking gpt-tokenizer is complex
-      // The error handling is tested implicitly by the fallback behavior
-      expect(true).toBe(true);
-    });
   });
 
   describe("countChatHistoryTokens", () => {
