@@ -194,8 +194,27 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0 # Needed for git diff to work
-      - name: Setup packages
-        uses: ./.github/actions/setup-packages
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+          cache-dependency-path: |
+            packages/config-types/package-lock.json
+            packages/${{ matrix.package }}/package-lock.json
+
+      # Only these two lockfiles link to the local config-types package.
+      - name: Build linked config types
+        if: matrix.package == 'config-yaml' || matrix.package == 'fetch'
+        working-directory: packages/config-types
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build ${{ matrix.package }}
+        working-directory: packages/${{ matrix.package }}
+        run: |
+          npm ci
+          npm run build
 
       - name: Check if LLM-related files changed
         id: llm-changes
@@ -204,11 +223,9 @@ jobs:
           is_fork: ${{ github.event.pull_request.head.repo.fork == true }}
           is_dependabot: ${{ github.actor == 'dependabot[bot]' }}
 
-      - name: Test and check ${{ matrix.package }}
-        run: |
-          cd packages/${{ matrix.package }}
-          npm ci
-          npm test
+      - name: Test ${{ matrix.package }}
+        working-directory: packages/${{ matrix.package }}
+        run: npm test
         env:
           IGNORE_API_KEY_TESTS: ${{ steps.llm-changes.outputs.ignore_api_tests }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
