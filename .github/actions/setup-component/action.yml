@@ -25,7 +25,7 @@ runs:
       id: root-cache
       with:
         path: node_modules
-        key: ${{ runner.os }}-root-node-modules-${{ hashFiles('package-lock.json') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-root-node-modules-${{ hashFiles('package-lock.json') }}
 
     - name: Install root dependencies
       if: inputs.include-root == 'true' && steps.root-cache.outputs.cache-hit != 'true'
@@ -36,7 +36,7 @@ runs:
       id: component-cache
       with:
         path: ${{ inputs.component == 'vscode' && 'extensions/vscode/node_modules' || format('{0}/node_modules', inputs.component) }}
-        key: ${{ runner.os }}-${{ inputs.component }}-node-modules-${{ hashFiles(inputs.component == 'vscode' && 'extensions/vscode/package-lock.json' || format('{0}/package-lock.json', inputs.component)) }}
+        key: ${{ runner.os }}-${{ runner.arch }}-${{ inputs.component }}-node-modules-${{ hashFiles(inputs.component == 'vscode' && 'extensions/vscode/package-lock.json' || format('{0}/package-lock.json', inputs.component)) }}
 
     - name: Install component dependencies
       if: steps.component-cache.outputs.cache-hit != 'true'

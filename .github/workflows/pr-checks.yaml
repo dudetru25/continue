@@ -31,7 +31,7 @@ jobs:
         id: root-cache
         with:
           path: node_modules
-          key: ${{ runner.os }}-root-node-modules-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-root-node-modules-${{ hashFiles('package-lock.json') }}
 
       - name: Install root dependencies
         if: steps.root-cache.outputs.cache-hit != 'true'
@@ -257,7 +257,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: core/node_modules
-          key: ${{ runner.os }}-core-node-modules-${{ hashFiles('core/package-lock.json') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-core-node-modules-${{ hashFiles('core/package-lock.json') }}
 
       - name: Build packages and get test files
         id: vscode-get-test-file-matrix

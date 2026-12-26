@@ -57,8 +57,16 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         node-version: [20, 22, 24]
+        # Split macOS demand across runner pools while keeping every Node version.
+        include:
+          - os: macos-26-intel
+            node-version: 20
+          - os: macos-26-intel
+            node-version: 22
+          - os: macos-latest
+            node-version: 24
       fail-fast: false
     runs-on: ${{ matrix.os }}
 

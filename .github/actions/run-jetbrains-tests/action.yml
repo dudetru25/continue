@@ -54,7 +54,7 @@ runs:
       id: vscode-extension-cache
       with:
         path: extensions/vscode/node_modules
-        key: ${{ runner.os }}-vscode-node-modules-${{ hashFiles('extensions/vscode/package-lock.json') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-vscode-node-modules-${{ hashFiles('extensions/vscode/package-lock.json') }}
 
     # Cache prepackaged extension build to share with other jobs
     - uses: actions/cache@v4
@@ -81,7 +81,7 @@ runs:
       id: binary-cache
       with:
         path: binary/node_modules
-        key: ${{ runner.os }}-binary-node-modules-${{ hashFiles('binary/package-lock.json') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-binary-node-modules-${{ hashFiles('binary/package-lock.json') }}
 
     - name: Install binary dependencies
       if: steps.binary-cache.outputs.cache-hit != 'true'
