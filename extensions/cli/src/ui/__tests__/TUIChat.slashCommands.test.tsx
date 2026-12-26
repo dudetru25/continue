@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 
 import {
+  pressKey,
   renderInMode,
   testBothModes,
   waitForText,
@@ -9,12 +10,13 @@ import {
 testBothModes("Tab completes the typed slash command", async (mode) => {
   const { lastFrame, stdin } = renderInMode(mode);
 
-  stdin.write("/");
-  await waitForText(lastFrame, mode === "remote" ? "◉ /" : "● /");
-  stdin.write("exi");
-  await waitForText(lastFrame, "/exi");
-  stdin.write("\t");
-  await waitForText(lastFrame, "/exit ");
+  const prompt = mode === "remote" ? "◉ /" : "● /";
+  await pressKey(stdin, "/");
+  await waitForText(lastFrame, prompt);
+  await pressKey(stdin, "exi");
+  await waitForText(lastFrame, prompt + "exi");
+  await pressKey(stdin, "\t");
+  await waitForText(lastFrame, prompt + "exit ");
   expect(lastFrame()).not.toContain("Ask anything");
 });
 
@@ -22,13 +24,13 @@ testBothModes("Enter submits a command with arguments", async (mode) => {
   const { lastFrame, stdin } = renderInMode(mode);
 
   const prompt = mode === "remote" ? "◉ /title" : "● /title";
-  stdin.write("/title");
+  await pressKey(stdin, "/title");
   await waitForText(lastFrame, prompt);
-  stdin.write(" Test Session");
+  await pressKey(stdin, " Test Session");
   await waitForText(lastFrame, prompt + " Test Session");
   expect(lastFrame()).not.toContain("Ask anything");
 
-  stdin.write("\r");
+  await pressKey(stdin, "\r");
   await waitForText(lastFrame, "Ask anything");
   if (mode === "remote") {
     await vi.waitFor(

@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 
 import {
+  pressKey,
   renderInMode,
   testBothModes,
   waitForText,
@@ -14,19 +15,20 @@ testBothModes(
     const { lastFrame, stdin } = renderInMode(mode);
     expect(lastFrame()).not.toContain(emptySelector);
 
-    stdin.write("\u001b");
-    stdin.write("\u001b");
+    await pressKey(stdin, "\u001b");
+    await pressKey(stdin, "\u001b");
     await waitForText(lastFrame, emptySelector);
 
     // With an empty history, navigation and Enter cannot select a message.
     for (const key of ["j", "k", "\u001b[A", "\u001b[B", "\r"]) {
-      stdin.write(key);
+      await pressKey(stdin, key);
     }
-    stdin.write("\u001b");
+    expect(lastFrame()).toContain(emptySelector);
+    await pressKey(stdin, "\u001b");
     await waitForText(lastFrame, "Ask anything");
     expect(lastFrame()).not.toContain(emptySelector);
 
-    stdin.write("back in chat");
+    await pressKey(stdin, "back in chat");
     await waitForText(lastFrame, "back in chat");
   },
 );
@@ -38,14 +40,14 @@ testBothModes(
     const now = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
     try {
-      stdin.write("\u001b");
+      await pressKey(stdin, "\u001b");
       clock.mockReturnValue(now + 500);
-      stdin.write("\u001b");
+      await pressKey(stdin, "\u001b");
     } finally {
       clock.mockRestore();
     }
 
-    stdin.write("still editing");
+    await pressKey(stdin, "still editing");
     await waitForText(lastFrame, "still editing");
     expect(lastFrame()).not.toContain(emptySelector);
   },

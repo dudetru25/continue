@@ -37,6 +37,22 @@ describe("FileWatcher", () => {
 
   it("reports creating and deleting a source file to active subscribers", async () => {
     vi.useRealTimers();
+    // Fast-forwarding the initialization timer does not start macOS event delivery.
+    // Wait on an ignored probe before creating the source file exactly once.
+    const handle: fs.FSWatcher = vi.mocked(fs.watch).mock.results[0].value;
+    const probe = vi.fn();
+    handle.on("change", probe);
+    await vi.waitFor(
+      () => {
+        if (!probe.mock.calls.some(([, name]) => name === "ready.tmp")) {
+          fs.appendFileSync(path.join(tempDir, "ready.tmp"), ".");
+        }
+        expect(probe).toHaveBeenCalledWith(expect.any(String), "ready.tmp");
+      },
+      { timeout: 5000 },
+    );
+    handle.off("change", probe);
+
     const active = vi.fn();
     const removed = vi.fn();
     watcher.onChange(active);

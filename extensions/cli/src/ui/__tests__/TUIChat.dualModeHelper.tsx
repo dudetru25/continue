@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { cleanup, render } from "ink-testing-library";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -16,6 +17,16 @@ export function testBothModes(
   testFn: (mode: TestMode) => void | Promise<void>,
 ) {
   it.each(["local", "remote"] as const)(name + " (%s)", testFn);
+}
+
+// Ink replaces its input listener in a React effect, after the frame is visible.
+export async function pressKey(
+  stdin: ReturnType<typeof render>["stdin"],
+  key: string,
+) {
+  await act(async () => {
+    stdin.write(key);
+  });
 }
 
 export async function waitForText(
