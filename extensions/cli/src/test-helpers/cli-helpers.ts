@@ -2,13 +2,12 @@ import fs from "fs/promises";
 import os from "os";
 import path from "path";
 
-import { execaNode, type Subprocess } from "execa";
+import { execaNode } from "execa";
 
 export interface CLITestContext {
   cliPath: string;
   testDir: string;
   configPath?: string;
-  sessionPath?: string;
 }
 
 export interface CLIRunOptions {
@@ -23,7 +22,6 @@ export interface CLIRunResult {
   stdout: string;
   stderr: string;
   exitCode: number;
-  error?: Error;
 }
 
 /**
@@ -86,6 +84,7 @@ export async function runCLI(
       ...process.env,
       CONTINUE_CLI_TEST: "true",
       HOME: context.testDir,
+      CONTINUE_GLOBAL_DIR: path.join(context.testDir, ".continue"),
       // Windows-specific home directory variables
       USERPROFILE: context.testDir,
       HOMEDRIVE: path.parse(context.testDir).root,
@@ -98,31 +97,19 @@ export async function runCLI(
       ...env,
     },
     timeout,
-    reject: false,
+    reject: !expectError,
     input,
   };
 
-  try {
-    // Run the wrapper via Node for cross-platform consistency
-    const result = await execaNode(context.cliPath, args, execOptions);
-
-    return {
-      stdout: result.stdout,
-      stderr: result.stderr,
-      exitCode: result.exitCode ?? 0,
-    };
-  } catch (error: any) {
-    if (!expectError) {
-      throw error;
-    }
-
-    return {
-      stdout: error.stdout || "",
-      stderr: error.stderr || "",
-      exitCode: error.exitCode ?? 1,
-      error,
-    };
+  const result = await execaNode(context.cliPath, args, execOptions);
+  if (result.timedOut || result.signal || result.exitCode === undefined) {
+    throw result;
   }
+  return {
+    stdout: result.stdout,
+    stderr: result.stderr,
+    exitCode: result.exitCode,
+  };
 }
 
 /**
@@ -140,162 +127,4 @@ export async function createTestConfig(
   context.configPath = configPath;
 
   return configPath;
-}
-
-/**
- * Creates a test rule file
- */
-export async function createTestRule(
-  context: CLITestContext,
-  ruleName: string,
-  content: string,
-): Promise<string> {
-  const rulePath = path.join(context.testDir, `${ruleName}.md`);
-  await fs.writeFile(rulePath, content);
-  return rulePath;
-}
-
-/**
- * Reads the session file if it exists
- */
-export async function readSession(
-  context: CLITestContext,
-): Promise<any | null> {
-  try {
-    const sessionDir = path.join(context.testDir, ".continue", "sessions");
-    const files = await fs.readdir(sessionDir);
-
-    if (files.length === 0) {
-      return null;
-    }
-
-    // Get the most recent session file
-    const sessionFile = files.sort().pop()!;
-    const sessionPath = path.join(sessionDir, sessionFile);
-    const content = await fs.readFile(sessionPath, "utf-8");
-
-    return JSON.parse(content);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Creates a mock session file
- */
-export async function createMockSession(
-  context: CLITestContext,
-  messages: any[],
-): Promise<string> {
-  const sessionDir = path.join(context.testDir, ".continue", "sessions");
-  await fs.mkdir(sessionDir, { recursive: true });
-
-  const sessionId = `test-session-${Date.now()}`;
-  const sessionPath = path.join(sessionDir, `${sessionId}.json`);
-
-  const session = {
-    id: sessionId,
-    timestamp: new Date().toISOString(),
-    messages,
-    config: {},
-  };
-
-  await fs.writeFile(sessionPath, JSON.stringify(session, null, 2));
-  context.sessionPath = sessionPath;
-
-  return sessionPath;
-}
-
-/**
- * Waits for a pattern in the output
- */
-export function waitForPattern(
-  proc: Subprocess,
-  pattern: RegExp | string,
-  timeout: number = 5000,
-): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let output = "";
-    const timer = setTimeout(() => {
-      proc.kill();
-      reject(new Error(`Timeout waiting for pattern: ${pattern}`));
-    }, timeout);
-
-    const checkOutput = (data: string) => {
-      output += data;
-      const match =
-        typeof pattern === "string"
-          ? output.includes(pattern)
-          : pattern.test(output);
-
-      if (match) {
-        clearTimeout(timer);
-        resolve(output);
-      }
-    };
-
-    proc.stdout?.on("data", checkOutput);
-    proc.stderr?.on("data", checkOutput);
-  });
-}
-
-/**
- * Simulates user input in interactive mode
- */
-export async function withInteractiveInput(
-  context: CLITestContext,
-  args: string[],
-  inputs: string[],
-): Promise<CLIRunResult> {
-  const proc = execaNode(context.cliPath, args, {
-    cwd: context.testDir,
-    env: {
-      ...process.env,
-      CONTINUE_CLI_TEST: "true",
-      HOME: context.testDir,
-      // Windows-specific home directory variables
-      USERPROFILE: context.testDir,
-      HOMEDRIVE: path.parse(context.testDir).root,
-      HOMEPATH: path.relative(
-        path.parse(context.testDir).root,
-        context.testDir,
-      ),
-    },
-  });
-
-  let stdout = "";
-  let stderr = "";
-
-  proc.stdout?.on("data", (data) => {
-    stdout += data;
-  });
-
-  proc.stderr?.on("data", (data) => {
-    stderr += data;
-  });
-
-  // Send inputs sequentially
-  for (const input of inputs) {
-    await new Promise((resolve) => setTimeout(resolve, 100)); // Small delay
-    proc.stdin?.write(input + "\n");
-  }
-
-  // End input
-  proc.stdin?.end();
-
-  try {
-    const result = await proc;
-    return {
-      stdout,
-      stderr,
-      exitCode: result.exitCode ?? 0,
-    };
-  } catch (error: any) {
-    return {
-      stdout,
-      stderr,
-      exitCode: error.exitCode ?? 1,
-      error,
-    };
-  }
 }

@@ -1,89 +1,66 @@
-import { describe, expect, it } from "vitest";
+import { fetchwithRequestOptions } from "@continuedev/fetch";
+import { expect, it, vi } from "vitest";
 import { customFetch } from "../util.js";
 
-/**
- * Tests for the letRequestOptionsOverrideAuthHeaders function in customFetch
- *
- * This function removes duplicate Authorization and x-api-key headers when
- * custom headers are provided in requestOptions.headers.
- *
- * The logic being tested:
- * 1. If requestOptions.headers contains Authorization or x-api-key
- * 2. Remove those headers from init.headers (sent by OpenAI SDK)
- * 3. Let fetchwithRequestOptions merge in the custom headers
- * 4. Results in single, correct header (not duplicate)
- */
-describe("customFetch - auth header override logic", () => {
-  it("should export customFetch function", () => {
-    expect(typeof customFetch).toBe("function");
-  });
+vi.mock("@continuedev/fetch", () => ({ fetchwithRequestOptions: vi.fn() }));
 
-  it("should return a function when called", () => {
-    const result = customFetch({
-      headers: { "x-api-key": "test" },
+const url = "https://model.example.invalid/chat";
+const defaults = {
+  Authorization: "default",
+  "x-api-key": "original",
+  "x-trace": "trace",
+};
+
+const cases: {
+  format: string;
+  headers: HeadersInit;
+  overrides?: Record<string, string>;
+  remaining: Record<string, string>;
+}[] = [
+  {
+    format: "object",
+    headers: { ...defaults },
+    overrides: { authorization: "override" },
+    remaining: { "x-api-key": "original", "x-trace": "trace" },
+  },
+  {
+    format: "tuples",
+    headers: Object.entries(defaults),
+    overrides: { "X-Api-Key": "override" },
+    remaining: { authorization: "default", "x-trace": "trace" },
+  },
+  {
+    format: "Headers",
+    headers: new Headers(defaults),
+    overrides: { Authorization: "override", "x-api-key": "replacement" },
+    remaining: { "x-trace": "trace" },
+  },
+  {
+    format: "object without overrides",
+    headers: { ...defaults },
+    remaining: {
+      authorization: "default",
+      "x-api-key": "original",
+      "x-trace": "trace",
+    },
+  },
+];
+
+it.each(cases)(
+  "removes only overridden credentials from $format",
+  async ({ headers, overrides, remaining }) => {
+    const transport = vi.mocked(fetchwithRequestOptions).mockClear();
+    const options = overrides && { headers: { ...overrides } };
+    await customFetch(options)(url, { headers });
+
+    expect(transport).toHaveBeenCalledTimes(1);
+    const [target, init, passedOptions] = transport.mock.calls[0];
+    expect(target).toBe(url);
+    expect(passedOptions).toEqual(overrides && { headers: overrides });
+    const forwarded: Record<string, string> = {};
+    new Headers(init?.headers as HeadersInit).forEach((value, key) => {
+      forwarded[key] = value;
     });
-    expect(typeof result).toBe("function");
-  });
-
-  it("should handle requestOptions with Authorization header", () => {
-    const result = customFetch({
-      headers: { Authorization: "Bearer custom-token" },
-    });
-    expect(typeof result).toBe("function");
-  });
-
-  it("should handle requestOptions with x-api-key header", () => {
-    const result = customFetch({
-      headers: { "x-api-key": "custom-key" },
-    });
-    expect(typeof result).toBe("function");
-  });
-
-  it("should handle requestOptions with both auth headers", () => {
-    const result = customFetch({
-      headers: {
-        Authorization: "Bearer custom-token",
-        "x-api-key": "custom-key",
-      },
-    });
-    expect(typeof result).toBe("function");
-  });
-
-  it("should handle empty requestOptions", () => {
-    const result = customFetch({});
-    expect(typeof result).toBe("function");
-  });
-
-  it("should handle undefined requestOptions", () => {
-    const result = customFetch(undefined);
-    expect(typeof result).toBe("function");
-  });
-
-  it("should handle case variations in header names", () => {
-    // lowercase authorization
-    const result1 = customFetch({
-      headers: { authorization: "Bearer custom" },
-    });
-    expect(typeof result1).toBe("function");
-
-    // uppercase X-Api-Key
-    const result2 = customFetch({
-      headers: { "X-Api-Key": "custom" },
-    });
-    expect(typeof result2).toBe("function");
-  });
-});
-
-/**
- * Note: Full integration testing of the header override logic requires
- * mocking the entire fetch stack (@continuedev/fetch package) which is
- * complex. The above tests verify the function structure and basic behavior.
- *
- * The actual header removal logic is tested end-to-end by:
- * - Manual testing with MITRE AIP endpoints
- * - Real-world usage showing duplicate headers are resolved
- *
- * Related issues:
- * - #7047: Duplicate headers bug
- * - #8684: Authorization header fix (this extends it)
- */
+    expect(forwarded).toEqual(remaining);
+  },
+);

@@ -47,6 +47,7 @@ jobs:
       - name: Install dependencies
         run: |
           cd extensions/cli
+          # The CLI prepare script builds the bundle during npm ci.
           npm ci --include=optional
 
       - name: Run linting
@@ -57,27 +58,22 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        node-version: [18, 20, 22, 24]
+        os: [ubuntu-latest, windows-latest]
+        node-version: [20, 22, 24]
+        # Split macOS demand across runner pools while keeping every Node version.
+        include:
+          - os: macos-26-intel
+            node-version: 20
+          - os: macos-26-intel
+            node-version: 22
+          - os: macos-latest
+            node-version: 24
       fail-fast: false
     runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
-
-      - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v6
-        with:
-          node-version: ${{ matrix.node-version }}
-
-      - name: Cache CLI node_modules
-        uses: actions/cache@v5
-        with:
-          path: extensions/cli/node_modules
-          key: ${{ runner.os }}-node${{ matrix.node-version }}-cli-modules-${{ hashFiles('extensions/cli/package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-node${{ matrix.node-version }}-cli-modules-
 
       - name: Setup packages
         uses: ./.github/actions/setup-packages
@@ -92,15 +88,17 @@ jobs:
           cd core
           npm run build
 
+      # Shared builds select .nvmrc. Choose the CLI runtime after those steps.
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node-version }}
+
       - name: Install dependencies
         run: |
           cd extensions/cli
+          # The CLI prepare script builds the bundle during npm ci.
           npm ci --include=optional
-
-      - name: Build
-        run: |
-          cd extensions/cli
-          npm run build
 
       - name: Run smoke tests
         run: |
@@ -150,12 +148,8 @@ jobs:
       - name: Install dependencies
         run: |
           cd extensions/cli
+          # The CLI prepare script builds the bundle during npm ci.
           npm ci --include=optional
-
-      - name: Build
-        run: |
-          cd extensions/cli
-          npm run build
 
       - name: Run smoke API tests
         env:

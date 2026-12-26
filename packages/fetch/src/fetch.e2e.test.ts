@@ -3,128 +3,78 @@ import * as http from "node:http";
 import * as https from "node:https";
 import * as os from "node:os";
 import * as path from "node:path";
-import { execSync } from "node:child_process";
-import { afterEach, describe, expect, test } from "vitest";
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { fetchwithRequestOptions } from "./fetch.js";
 
-// Test server ports
-const HTTP_PORT = 3001;
-const HTTPS_PORT = 3002;
+const servers: (http.Server | https.Server)[] = [];
 
-// Track servers and temp dirs for cleanup
-const serversToCleanup: Array<http.Server | https.Server> = [];
-const tempDirsToCleanup: string[] = [];
-
-afterEach(() => {
-  // Clean up all servers
-  serversToCleanup.forEach((server) => server.close());
-  serversToCleanup.length = 0;
-
-  // Clean up temp directories
-  tempDirsToCleanup.forEach((tempDir) => {
-    if (fs.existsSync(tempDir)) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    }
-  });
-  tempDirsToCleanup.length = 0;
-});
-
-/**
- * Create a temporary directory for test files
- */
-function createTempDir(): string {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "fetch-e2e-test-"));
-  tempDirsToCleanup.push(tempDir);
-  return tempDir;
+async function listen(server: http.Server | https.Server): Promise<string> {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  servers.push(server);
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected a TCP listener");
+  }
+  const protocol = server instanceof https.Server ? "https" : "http";
+  return `${protocol}://localhost:${address.port}`;
 }
 
-/**
- * Generate a self-signed certificate for testing
- */
-async function generateCertificate(
-  tempDir: string,
-  name: string,
-  options: { cn: string; san: string[]; org: string },
-): Promise<{ certPath: string; keyPath: string; caCertPath: string }> {
+afterEach(async () => {
+  for (const server of servers.splice(0)) {
+    const closed = once(server, "close");
+    server.close();
+    await closed;
+  }
+});
+
+function generateCertificate(tempDir: string, name: string) {
   const certPath = path.join(tempDir, `${name}.crt`);
   const keyPath = path.join(tempDir, `${name}.key`);
-  const caCertPath = path.join(tempDir, `${name}-ca.crt`);
-
-  try {
-    // Generate a private key
-    execSync(`openssl genrsa -out "${keyPath}" 2048`, { stdio: "pipe" });
-
-    // Create config file for certificate
-    const configPath = path.join(tempDir, `${name}.conf`);
-    const altNames = options.san
-      .map((san, i) => {
-        return san.match(/^\d+\.\d+\.\d+\.\d+$/)
-          ? `IP.${i + 1} = ${san}`
-          : `DNS.${i + 1} = ${san}`;
-      })
-      .join("\n");
-
-    const configContent = `
+  const configPath = path.join(tempDir, `${name}.conf`);
+  const configContent = `
 [req]
 distinguished_name = req_distinguished_name
-req_extensions = v3_req
 prompt = no
 
 [req_distinguished_name]
-C = US
-ST = Test
-L = Test
-O = ${options.org}
-CN = ${options.cn}
+CN = ${name}
 
 [v3_req]
 keyUsage = keyEncipherment, dataEncipherment
 extendedKeyUsage = serverAuth
-subjectAltName = @alt_names
-
-[alt_names]
-${altNames}
+subjectAltName = DNS:localhost, IP:127.0.0.1
 `;
-    fs.writeFileSync(configPath, configContent);
-
-    // Generate a self-signed certificate
-    execSync(
-      `openssl req -new -x509 -key "${keyPath}" -out "${certPath}" -days 365 -config "${configPath}" -extensions v3_req`,
-      { stdio: "pipe" },
-    );
-
-    // Copy the certificate as CA (for testing custom CA scenarios)
-    fs.copyFileSync(certPath, caCertPath);
-
-    return { certPath, keyPath, caCertPath };
-  } catch (error) {
-    // Fallback: create minimal test certificates if OpenSSL not available
-    const key = `-----BEGIN PRIVATE KEY-----
-MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC7VJTUt9Us8cKB
-wEiOfniel+2jNcJjYUiUoq5YbVKk+xqt4bOMh5DNFJ3LnU1OaUHyG5sHlgNyKA==
------END PRIVATE KEY-----`;
-
-    const cert = `-----BEGIN CERTIFICATE-----
-MIICljCCAX4CCQCKnW9qX7TlxzANBgkqhkiG9w0BAQsFADANMQswCQYDVQQGEwJV
-UzAeFw0yNDAxMDEwMDAwMDBaFw0yNTAxMDEwMDAwMDBaMA0xCzAJBgNVBAYTAlVT
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu1SU1L7VLPHCQD1OvF4p
-4td9ozXCY2FIlKKuWG1SpPsareGzjIeQzRSdy51NTmlB8hubB5YDcigN8=
------END CERTIFICATE-----`;
-
-    fs.writeFileSync(keyPath, key);
-    fs.writeFileSync(certPath, cert);
-    fs.writeFileSync(caCertPath, cert);
-
-    return { certPath, keyPath, caCertPath };
-  }
+  fs.writeFileSync(configPath, configContent);
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-x509",
+      "-keyout",
+      keyPath,
+      "-out",
+      certPath,
+      "-days",
+      "1",
+      "-config",
+      configPath,
+      "-extensions",
+      "v3_req",
+    ],
+    { stdio: "pipe" },
+  );
+  return { certPath, keyPath };
 }
 
-/**
- * Start a simple HTTP server for testing
- */
-async function startHttpServer(): Promise<http.Server> {
+function startHttpServer() {
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url!, `http://localhost:${HTTP_PORT}`);
+    const url = new URL(req.url!, "http://localhost");
 
     if (url.pathname === "/json") {
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -149,71 +99,39 @@ async function startHttpServer(): Promise<http.Server> {
     } else if (url.pathname === "/status/404") {
       res.writeHead(404, { "Content-Type": "text/plain" });
       res.end("Not Found");
-    } else if (url.pathname === "/slow") {
-      setTimeout(() => {
-        res.writeHead(200, { "Content-Type": "text/plain" });
-        res.end("Slow response");
-      }, 100);
+    } else if (url.pathname === "/disconnect") {
+      req.socket.destroy();
     } else {
       res.writeHead(404);
       res.end("Not Found");
     }
   });
 
-  await new Promise<void>((resolve) => {
-    server.listen(HTTP_PORT, () => resolve());
-  });
-
-  serversToCleanup.push(server);
-  return server;
+  return listen(server);
 }
 
-/**
- * Start an HTTPS server with given certificates
- */
-async function startHttpsServer(
-  certPath: string,
-  keyPath: string,
-): Promise<https.Server> {
+function startHttpsServer(certPath: string, keyPath: string) {
   const server = https.createServer(
     {
       cert: fs.readFileSync(certPath),
       key: fs.readFileSync(keyPath),
     },
-    (req, res) => {
-      const url = new URL(req.url!, `https://localhost:${HTTPS_PORT}`);
-
-      if (url.pathname === "/secure") {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({ message: "Hello from HTTPS server", secure: true }),
-        );
-      } else if (url.pathname === "/headers") {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ headers: req.headers }));
-      } else {
-        res.writeHead(404);
-        res.end("Not Found");
-      }
+    (_req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({ message: "Hello from HTTPS server", secure: true }),
+      );
     },
   );
-
-  await new Promise<void>((resolve) => {
-    server.listen(HTTPS_PORT, () => resolve());
-  });
-
-  serversToCleanup.push(server);
-  return server;
+  return listen(server);
 }
 
 describe("fetchwithRequestOptions E2E tests", () => {
   describe("HTTP requests", () => {
     test("should make basic HTTP GET request", async () => {
-      await startHttpServer();
+      const baseUrl = await startHttpServer();
 
-      const response = await fetchwithRequestOptions(
-        `http://localhost:${HTTP_PORT}/json`,
-      );
+      const response = await fetchwithRequestOptions(`${baseUrl}/json`);
 
       expect(response.status).toBe(200);
       const data = (await response.json()) as {
@@ -227,16 +145,13 @@ describe("fetchwithRequestOptions E2E tests", () => {
     });
 
     test("should make HTTP POST request with body", async () => {
-      await startHttpServer();
+      const baseUrl = await startHttpServer();
 
-      const response = await fetchwithRequestOptions(
-        `http://localhost:${HTTP_PORT}/json`,
-        {
-          method: "POST",
-          body: JSON.stringify({ test: "data" }),
-          headers: { "Content-Type": "application/json" },
-        },
-      );
+      const response = await fetchwithRequestOptions(`${baseUrl}/json`, {
+        method: "POST",
+        body: JSON.stringify({ test: "data" }),
+        headers: { "Content-Type": "application/json" },
+      });
 
       expect(response.status).toBe(200);
       const data = (await response.json()) as {
@@ -247,14 +162,11 @@ describe("fetchwithRequestOptions E2E tests", () => {
     });
 
     test("should handle custom headers", async () => {
-      await startHttpServer();
+      const baseUrl = await startHttpServer();
 
-      const response = await fetchwithRequestOptions(
-        `http://localhost:${HTTP_PORT}/headers`,
-        {
-          headers: { "X-Custom-Header": "test-value" },
-        },
-      );
+      const response = await fetchwithRequestOptions(`${baseUrl}/headers`, {
+        headers: { "X-Custom-Header": "test-value" },
+      });
 
       const data = (await response.json()) as {
         headers: Record<string, string>;
@@ -263,11 +175,9 @@ describe("fetchwithRequestOptions E2E tests", () => {
     });
 
     test("should handle error responses", async () => {
-      await startHttpServer();
+      const baseUrl = await startHttpServer();
 
-      const response = await fetchwithRequestOptions(
-        `http://localhost:${HTTP_PORT}/status/404`,
-      );
+      const response = await fetchwithRequestOptions(`${baseUrl}/status/404`);
 
       expect(response.status).toBe(404);
       expect(response.ok).toBe(false);
@@ -276,10 +186,10 @@ describe("fetchwithRequestOptions E2E tests", () => {
 
   describe("Request options integration", () => {
     test("should merge extra body properties", async () => {
-      await startHttpServer();
+      const baseUrl = await startHttpServer();
 
       const response = await fetchwithRequestOptions(
-        `http://localhost:${HTTP_PORT}/body`,
+        `${baseUrl}/body`,
         {
           method: "POST",
           body: JSON.stringify({ original: "data" }),
@@ -300,10 +210,10 @@ describe("fetchwithRequestOptions E2E tests", () => {
     });
 
     test("should handle RequestOptions headers", async () => {
-      await startHttpServer();
+      const baseUrl = await startHttpServer();
 
       const response = await fetchwithRequestOptions(
-        `http://localhost:${HTTP_PORT}/headers`,
+        `${baseUrl}/headers`,
         {},
         {
           headers: { "X-Request-Options-Header": "from-request-options" },
@@ -319,10 +229,10 @@ describe("fetchwithRequestOptions E2E tests", () => {
     });
 
     test("should merge headers from init and requestOptions", async () => {
-      await startHttpServer();
+      const baseUrl = await startHttpServer();
 
       const response = await fetchwithRequestOptions(
-        `http://localhost:${HTTP_PORT}/headers`,
+        `${baseUrl}/headers`,
         {
           headers: { "X-Init-Header": "from-init" },
         },
@@ -341,39 +251,43 @@ describe("fetchwithRequestOptions E2E tests", () => {
     });
   });
 
-  describe("Certificate handling - Enterprise scenarios", () => {
-    test("should REJECT self-signed certificates when SSL verification is enabled", async () => {
-      const tempDir = createTempDir();
-      const serverCerts = await generateCertificate(tempDir, "server", {
-        cn: "localhost",
-        san: ["localhost", "127.0.0.1"],
-        org: "Test",
-      });
+  describe("Certificate handling", () => {
+    let tempDir: string;
+    let serverCerts: ReturnType<typeof generateCertificate>;
 
-      await startHttpsServer(serverCerts.certPath, serverCerts.keyPath);
+    beforeAll(() => {
+      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "fetch-e2e-test-"));
+      serverCerts = generateCertificate(tempDir, "localhost");
+    });
+
+    afterAll(() => {
+      if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    test("should REJECT self-signed certificates when SSL verification is enabled", async () => {
+      const baseUrl = await startHttpsServer(
+        serverCerts.certPath,
+        serverCerts.keyPath,
+      );
 
       // This simulates the customer's "unable to get local issuer certificate" error
       await expect(
         fetchwithRequestOptions(
-          `https://localhost:${HTTPS_PORT}/secure`,
+          `${baseUrl}/secure`,
           {},
           { verifySsl: true }, // No custom CA provided
         ),
-      ).rejects.toThrow(); // Should fail with certificate error
+      ).rejects.toMatchObject({ code: "DEPTH_ZERO_SELF_SIGNED_CERT" });
     });
 
     test("should ACCEPT self-signed certificates when SSL verification is disabled", async () => {
-      const tempDir = createTempDir();
-      const serverCerts = await generateCertificate(tempDir, "server", {
-        cn: "localhost",
-        san: ["localhost", "127.0.0.1"],
-        org: "Test",
-      });
-
-      await startHttpsServer(serverCerts.certPath, serverCerts.keyPath);
+      const baseUrl = await startHttpsServer(
+        serverCerts.certPath,
+        serverCerts.keyPath,
+      );
 
       const response = await fetchwithRequestOptions(
-        `https://localhost:${HTTPS_PORT}/secure`,
+        `${baseUrl}/secure`,
         {},
         { verifySsl: false },
       );
@@ -387,20 +301,16 @@ describe("fetchwithRequestOptions E2E tests", () => {
     });
 
     test("should ACCEPT self-signed certificates with custom CA bundle", async () => {
-      const tempDir = createTempDir();
-      const serverCerts = await generateCertificate(tempDir, "server", {
-        cn: "localhost",
-        san: ["localhost", "127.0.0.1"],
-        org: "Test",
-      });
-
-      await startHttpsServer(serverCerts.certPath, serverCerts.keyPath);
+      const baseUrl = await startHttpsServer(
+        serverCerts.certPath,
+        serverCerts.keyPath,
+      );
 
       const response = await fetchwithRequestOptions(
-        `https://localhost:${HTTPS_PORT}/secure`,
+        `${baseUrl}/secure`,
         {},
         {
-          caBundlePath: serverCerts.caCertPath, // Our self-signed cert as CA
+          caBundlePath: serverCerts.certPath,
           verifySsl: true,
         },
       );
@@ -414,43 +324,26 @@ describe("fetchwithRequestOptions E2E tests", () => {
     });
 
     test("should REJECT certificates when provided WRONG CA bundle", async () => {
-      const tempDir = createTempDir();
-      const serverCerts = await generateCertificate(tempDir, "server", {
-        cn: "localhost",
-        san: ["localhost", "127.0.0.1"],
-        org: "Test",
-      });
-
-      // Generate a different certificate as the "wrong" CA
-      const wrongCaCerts = await generateCertificate(tempDir, "wrong-ca", {
-        cn: "wrong-ca",
-        san: ["wrong-ca"],
-        org: "Wrong CA",
-      });
-
-      await startHttpsServer(serverCerts.certPath, serverCerts.keyPath);
+      const wrongCaCerts = generateCertificate(tempDir, "wrong-ca");
+      const baseUrl = await startHttpsServer(
+        serverCerts.certPath,
+        serverCerts.keyPath,
+      );
 
       // This should fail because the wrong CA can't validate our server certificate
       await expect(
         fetchwithRequestOptions(
-          `https://localhost:${HTTPS_PORT}/secure`,
+          `${baseUrl}/secure`,
           {},
           {
-            caBundlePath: wrongCaCerts.caCertPath,
+            caBundlePath: wrongCaCerts.certPath,
             verifySsl: true,
           },
         ),
-      ).rejects.toThrow(); // Should fail with certificate validation error
+      ).rejects.toMatchObject({ code: "DEPTH_ZERO_SELF_SIGNED_CERT" });
     });
 
     test("should REJECT certificates when CA bundle file is corrupted", async () => {
-      const tempDir = createTempDir();
-      const serverCerts = await generateCertificate(tempDir, "server", {
-        cn: "localhost",
-        san: ["localhost", "127.0.0.1"],
-        org: "Test",
-      });
-
       // Create a corrupted/invalid certificate file
       const corruptedCaPath = path.join(tempDir, "corrupted-ca.pem");
       const corruptedContent = `-----BEGIN CERTIFICATE-----
@@ -460,53 +353,54 @@ Just some random text that looks like a cert
 
       fs.writeFileSync(corruptedCaPath, corruptedContent);
 
-      await startHttpsServer(serverCerts.certPath, serverCerts.keyPath);
+      const baseUrl = await startHttpsServer(
+        serverCerts.certPath,
+        serverCerts.keyPath,
+      );
 
       // This should fail because the corrupted CA file can't be parsed
       await expect(
         fetchwithRequestOptions(
-          `https://localhost:${HTTPS_PORT}/secure`,
+          `${baseUrl}/secure`,
           {},
           {
             caBundlePath: corruptedCaPath,
             verifySsl: true,
           },
         ),
-      ).rejects.toThrow(); // Should fail with certificate parsing or validation error
+      ).rejects.toMatchObject({ code: "DEPTH_ZERO_SELF_SIGNED_CERT" });
     });
 
     test("should REJECT certificates when CA bundle file does not exist", async () => {
-      const tempDir = createTempDir();
-      const serverCerts = await generateCertificate(tempDir, "server", {
-        cn: "localhost",
-        san: ["localhost", "127.0.0.1"],
-        org: "Test",
-      });
-
       const nonExistentCaPath = path.join(tempDir, "does-not-exist.pem");
 
-      await startHttpsServer(serverCerts.certPath, serverCerts.keyPath);
+      const baseUrl = await startHttpsServer(
+        serverCerts.certPath,
+        serverCerts.keyPath,
+      );
 
       // This should handle the missing file gracefully but still fail cert validation
       await expect(
         fetchwithRequestOptions(
-          `https://localhost:${HTTPS_PORT}/secure`,
+          `${baseUrl}/secure`,
           {},
           {
             caBundlePath: nonExistentCaPath,
             verifySsl: true,
           },
         ),
-      ).rejects.toThrow(); // Should fail with certificate validation error
+      ).rejects.toMatchObject({ code: "DEPTH_ZERO_SELF_SIGNED_CERT" });
     });
   });
 
   describe("Error handling", () => {
     test("should handle network errors gracefully", async () => {
-      // Try to connect to a non-existent server
+      const baseUrl = await startHttpServer();
       await expect(
-        fetchwithRequestOptions("http://localhost:9999/nonexistent"),
-      ).rejects.toThrow();
+        fetchwithRequestOptions(`${baseUrl}/disconnect`),
+      ).rejects.toMatchObject({
+        code: "ECONNRESET",
+      });
     });
 
     test("should handle malformed URLs", async () => {

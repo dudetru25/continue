@@ -47,7 +47,7 @@ The test context (`createTestContext()`) provides:
 
 - Temporary test directory (`context.testDir`)
 - Path to the CLI binary (`context.cliPath`)
-- Optional paths for config and session files
+- Optional path to the test configuration
 
 ## Core Testing Utilities
 
@@ -69,20 +69,15 @@ expect(result.stdout).toContain("Continue CLI");
 ```typescript
 // Run CLI with input
 const result = await runCLI(context, {
-  args: ["-p", "Prompt with input"],
+  args: ["-p", "--config", context.configPath!],
+  env: {
+    NODE_ENV: "production",
+    VITEST: "false",
+    CONTINUE_CLI_TEST: "false",
+    FORCE_NO_TTY: "false",
+  },
   input: "User input\n",
 });
-```
-
-### Interactive Testing
-
-```typescript
-// For complex interactive flows
-const result = await withInteractiveInput(
-  context,
-  ["chat"],
-  ["First input", "Second input"],
-);
 ```
 
 ### Testing Error Cases
@@ -149,10 +144,12 @@ it("should get response from mock LLM", async () => {
 - **Request tracking**:
   ```typescript
   expect(mockServer.requests).toHaveLength(1);
-  expect(mockServer.requests[0].body.messages[0].content).toBe("User prompt");
+  expect(mockServer.requests[0].body.messages).toContainEqual(
+    expect.objectContaining({ role: "user", content: "User prompt" }),
+  );
   ```
 
-## Testing Sessions and Configuration
+## Testing Configuration
 
 ### Creating Test Configuration
 
@@ -160,19 +157,6 @@ it("should get response from mock LLM", async () => {
 const configPath = await createTestConfig(context, {
   // Config object
 });
-```
-
-### Creating and Reading Sessions
-
-```typescript
-// Create a mock session
-await createMockSession(context, [
-  { role: "user", content: "Hello" },
-  { role: "assistant", content: "Hi there!" },
-]);
-
-// Read the session
-const session = await readSession(context);
 ```
 
 ## Best Practices
@@ -193,16 +177,6 @@ const session = await readSession(context);
 const result = await runCLI(context, {
   args: ["-p", "Prompt in headless mode"],
 });
-```
-
-### Testing Interactive Mode
-
-```typescript
-const result = await withInteractiveInput(
-  context,
-  ["chat"],
-  ["User input", "/exit"],
-);
 ```
 
 ### Testing Subcommands

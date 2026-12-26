@@ -59,7 +59,7 @@ This document provides an overview of the different testing strategies used in t
 **Examples**:
 
 - [`src/ui/__tests__/TUIChat.basic.test.tsx`](../src/ui/__tests__/TUIChat.basic.test.tsx) - Basic rendering tests
-- [`src/ui/__tests__/TUIChat.messages.test.tsx`](../src/ui/__tests__/TUIChat.messages.test.tsx) - Message display tests
+- [`src/ui/__tests__/TUIChat.editMessage.test.tsx`](../src/ui/__tests__/TUIChat.editMessage.test.tsx) - Edit selector tests
 - [`src/ui/__tests__/TUIChat.input.test.tsx`](../src/ui/__tests__/TUIChat.input.test.tsx) - Input handling tests
 - [`src/ui/MarkdownRenderer.test.tsx`](../src/ui/MarkdownRenderer.test.tsx) - Markdown rendering tests
 
@@ -81,7 +81,7 @@ This document provides an overview of the different testing strategies used in t
 
 - [`src/e2e/auth.test.ts`](../src/e2e/auth.test.ts) - Authentication workflows
 - [`src/e2e/basic-commands.test.ts`](../src/e2e/basic-commands.test.ts) - Basic CLI commands
-- [`src/e2e/headless-tool-calls.test.ts`](../src/e2e/headless-tool-calls.test.ts) - Tool execution in headless mode
+- [`src/e2e/headless-permission-error.test.ts`](../src/e2e/headless-permission-error.test.ts) - Tool execution in headless mode
 - [`src/e2e/config-switching.test.tsx`](../src/e2e/config-switching.test.tsx) - Configuration switching
 
 ## Testing Infrastructure

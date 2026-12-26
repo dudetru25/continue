@@ -236,4 +236,4 @@ cn -p "your prompt"
 - `src/commands/chat.ts` - Mode routing and validation
 - `src/util/logger.ts` - Output configuration
 - `src/test-helpers/cli-helpers.ts` - Test support
-- `src/e2e/headless-minimal.test.ts` - TTY-less tests
+- `src/e2e/pipe-input-tui.test.ts` - TTY-less tests

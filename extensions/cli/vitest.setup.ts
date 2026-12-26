@@ -58,7 +58,7 @@ vi.mock("./src/systemMessage.js", () => ({
   loadMarkdownRulesWithMetadata: vi.fn().mockReturnValue([]),
 }));
 
-// NOTE: CONTINUE_GLOBAL_DIR is set to a unique per-worker temp dir in
+// NOTE: CONTINUE_GLOBAL_DIR is set to a unique per-file temp dir in
 // ./vitest.global-dir-setup.ts (which runs first) to isolate the shared
 // GlobalContext store across parallel test files. Do not override it here.
 

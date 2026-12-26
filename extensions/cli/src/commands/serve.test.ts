@@ -85,12 +85,6 @@ describe("serve command", () => {
     vi.clearAllMocks();
   });
 
-  it.skip("should have /exit endpoint that returns success response", async () => {
-    // This test is complex and requires proper module mocking setup
-    // Skip for now to focus on removing top-level mocks
-    expect(true).toBe(true);
-  });
-
   it("should pass the --org flag through to initializeServices", async () => {
     // Import the services module to spy on
     const servicesModule = await import("../services/index.js");

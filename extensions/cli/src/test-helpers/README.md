@@ -65,18 +65,6 @@ mockServer = await setupMockLLMTest(context, {
 
 Note: The CLI always expects SSE format, so responses are always sent as streaming events. The `streaming` option only controls whether the response is chunked word-by-word or sent all at once.
 
-#### Custom Request Handling
-
-```typescript
-const mockServer = await createMockLLMServer({
-  customHandler: (req, res) => {
-    // Custom logic here
-    res.writeHead(200);
-    res.end("Custom response");
-  },
-});
-```
-
 #### Request Tracking
 
 The mock server tracks all requests it receives:
@@ -84,7 +72,9 @@ The mock server tracks all requests it receives:
 ```typescript
 // After making requests...
 expect(mockServer.requests).toHaveLength(1);
-expect(mockServer.requests[0].body.messages[0].content).toBe("User prompt");
+expect(mockServer.requests[0].body.messages).toContainEqual(
+  expect.objectContaining({ role: "user", content: "User prompt" }),
+);
 ```
 
 ### API Reference

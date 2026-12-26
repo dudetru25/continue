@@ -10,8 +10,8 @@ export interface MockLLMServerOptions {
   /** Whether to stream the response word by word (true) or send it all at once (false). Default: true
    * Note: The response format is always SSE since the CLI expects streaming responses. */
   streaming?: boolean;
-  /** Custom handler for requests */
-  customHandler?: (req: http.IncomingMessage, res: http.ServerResponse) => void;
+  /** Emit one tool call, then finish with the configured text response. */
+  toolCall?: { name: string; arguments: Record<string, string> };
 }
 
 export interface MockLLMServer {
@@ -35,21 +35,11 @@ export interface MockLLMServer {
 export async function createMockLLMServer(
   options: MockLLMServerOptions = {},
 ): Promise<MockLLMServer> {
-  const {
-    response = "Hello World!",
-    streaming = true,
-    customHandler,
-  } = options;
+  const { response = "Hello World!", streaming = true } = options;
 
   const requests: MockLLMServer["requests"] = [];
 
   const server = http.createServer((req, res) => {
-    // Allow custom handling
-    if (customHandler) {
-      customHandler(req, res);
-      return;
-    }
-
     // Set CORS headers to prevent any potential browser-related issues
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -107,7 +97,24 @@ export async function createMockLLMServer(
           "Access-Control-Allow-Origin": "*",
         });
 
-        if (streaming) {
+        if (options.toolCall && requests.length === 1) {
+          const { name, arguments: args } = options.toolCall;
+          const delta = {
+            tool_calls: [
+              {
+                index: 0,
+                id: "call_1",
+                type: "function",
+                function: { name, arguments: JSON.stringify(args) },
+              },
+            ],
+          };
+          res.write(
+            "data: " +
+              JSON.stringify({ choices: [{ delta, index: 0 }] }) +
+              "\n\n",
+          );
+        } else if (streaming) {
           // Split response into chunks for more realistic streaming
           const words = responseText.split(" ");
           words.forEach((word, index) => {
@@ -150,10 +157,6 @@ export async function createMockLLMServer(
   server.on("error", (err) => {
     console.error("Server error:", err);
   });
-
-  // Set keep-alive timeout to help with cleanup
-  server.keepAliveTimeout = 1000;
-  server.headersTimeout = 2000;
 
   // Start the server on a random port
   return new Promise((resolve, reject) => {
@@ -242,52 +245,10 @@ export async function setupMockLLMTest(
 export async function cleanupMockLLMServer(
   mockServer: MockLLMServer,
 ): Promise<void> {
-  return new Promise((resolve) => {
-    if (!mockServer?.server) {
-      resolve();
-      return;
-    }
-
-    let resolved = false;
-    const resolveOnce = () => {
-      if (!resolved) {
-        resolved = true;
-        resolve();
-      }
-    };
-
-    // Destroy all active connections immediately
-    if (typeof mockServer.server.closeAllConnections === "function") {
-      mockServer.server.closeAllConnections();
-    }
-
-    // Set a shorter keep-alive timeout before closing
-    mockServer.server.keepAliveTimeout = 0;
-    mockServer.server.headersTimeout = 0;
-
-    // Try to close the server gracefully first
-    if (mockServer.server.listening) {
-      mockServer.server.close((err: any) => {
-        if (err && err.code !== "ERR_SERVER_NOT_RUNNING") {
-          console.error("Error closing mock server:", err);
-        }
-        resolveOnce();
-      });
-
-      // Force close after a short timeout
-      setTimeout(() => {
-        if (mockServer.server.listening) {
-          mockServer.server.closeAllConnections?.();
-          // Use unref to prevent keeping the process alive
-          mockServer.server.unref();
-        }
-        resolveOnce();
-      }, 100);
-    } else {
-      resolveOnce();
-    }
-
-    // Fallback timeout to ensure cleanup doesn't hang
-    setTimeout(resolveOnce, 200);
+  const server = mockServer?.server;
+  if (!server?.listening) return;
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+    server.closeAllConnections();
   });
 }

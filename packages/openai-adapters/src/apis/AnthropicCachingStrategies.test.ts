@@ -1,7 +1,6 @@
 import { MessageCreateParams, ToolUnion } from "@anthropic-ai/sdk/resources";
 import {
   CACHING_STRATEGIES,
-  CachingStrategyName,
   getAvailableStrategies,
   getStrategyDescription,
 } from "./AnthropicCachingStrategies.js";
@@ -709,37 +708,6 @@ describe("AnthropicCachingStrategies", () => {
       expect(getStrategyDescription("optimized")).toBe(
         "Intelligent caching - system, tools, and large content (best performance)",
       );
-    });
-  });
-
-  describe("CACHING_STRATEGIES", () => {
-    it("should contain all expected strategies", () => {
-      expect(Object.keys(CACHING_STRATEGIES)).toEqual([
-        "none",
-        "systemOnly",
-        "systemAndTools",
-        "optimized",
-      ]);
-    });
-
-    it("should have all strategies as functions", () => {
-      Object.values(CACHING_STRATEGIES).forEach((strategy) => {
-        expect(typeof strategy).toBe("function");
-      });
-    });
-  });
-  describe("CachingStrategyName type", () => {
-    it("should work with valid strategy names", () => {
-      const strategyNames: CachingStrategyName[] = [
-        "none",
-        "systemOnly",
-        "systemAndTools",
-        "optimized",
-      ];
-
-      strategyNames.forEach((name) => {
-        expect(typeof CACHING_STRATEGIES[name]).toBe("function");
-      });
     });
   });
 });

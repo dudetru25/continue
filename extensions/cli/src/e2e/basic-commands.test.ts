@@ -41,11 +41,6 @@ describe("E2E: Basic Commands", () => {
       expect(result.stdout).toContain("--auto");
       expect(result.stdout).toContain("--rule <rule>");
       expect(result.stdout).toContain("--prompt <prompt>");
-    });
-
-    it("should show available commands", async () => {
-      const result = await runCLI(context, { args: ["--help"] });
-
       expect(result.stdout).toContain("Commands:");
     });
   });
@@ -58,7 +53,7 @@ describe("E2E: Basic Commands", () => {
       });
 
       expect(result.exitCode).not.toBe(0);
-      expect(result.stderr || result.stdout).toContain("error");
+      expect(result.stderr).toContain("--invalid-flag");
     });
   });
 });
