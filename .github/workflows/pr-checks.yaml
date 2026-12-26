@@ -103,7 +103,6 @@ jobs:
         uses: ./.github/actions/setup-component
         with:
           component: gui
-          include-packages: false
         env:
           GITHUB_TOKEN: ${{ secrets.CI_GITHUB_TOKEN }}
 
@@ -133,7 +132,6 @@ jobs:
         uses: ./.github/actions/setup-component
         with:
           component: binary
-          include-packages: false
 
       - name: Type check
         run: |
@@ -155,7 +153,6 @@ jobs:
         uses: ./.github/actions/setup-component
         with:
           component: vscode
-          include-packages: false
         env:
           GITHUB_TOKEN: ${{ secrets.CI_GITHUB_TOKEN }}
 
@@ -256,25 +253,11 @@ jobs:
           path: ~/.npm
           key: ${{ runner.os }}-npm-cache-matrix-${{ hashFiles('core/package-lock.json', 'extensions/vscode/package-lock.json') }}
 
-      - name: Cache packages node_modules
-        uses: actions/cache@v5
-        with:
-          path: |
-            packages/*/node_modules
-          key: ${{ runner.os }}-packages-node-modules-${{ hashFiles('packages/*/package-lock.json') }}
-
       - name: Cache core node modules
         uses: actions/cache@v5
         with:
           path: core/node_modules
           key: ${{ runner.os }}-core-node-modules-${{ hashFiles('core/package-lock.json') }}
-
-      - name: Cache vscode extension node modules
-        uses: actions/cache@v5
-        id: vscode-cache
-        with:
-          path: extensions/vscode/node_modules
-          key: ${{ runner.os }}-vscode-node-modules-${{ hashFiles('extensions/vscode/package-lock.json') }}
 
       - name: Build packages and get test files
         id: vscode-get-test-file-matrix

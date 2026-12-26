@@ -4,10 +4,6 @@ inputs:
   component:
     description: 'Component name (core, gui, vscode, binary)'
     required: true
-  include-packages:
-    description: 'Whether to include packages cache (default: true)'
-    required: false
-    default: 'true'
   include-root:
     description: 'Whether to include root cache (default: false)'
     required: false  
@@ -23,13 +19,6 @@ runs:
       with:
         path: ~/.npm
         key: ${{ runner.os }}-npm-cache-${{ inputs.component }}-${{ hashFiles(inputs.component == 'vscode' && 'extensions/vscode/package-lock.json' || format('{0}/package-lock.json', inputs.component)) }}
-
-    - uses: actions/cache@v4
-      if: inputs.include-packages == 'true'
-      with:
-        path: |
-          packages/*/node_modules
-        key: ${{ runner.os }}-packages-node-modules-${{ hashFiles('packages/*/package-lock.json') }}
 
     - uses: actions/cache@v4
       if: inputs.include-root == 'true'
