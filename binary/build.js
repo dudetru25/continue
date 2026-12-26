@@ -5,7 +5,6 @@ const ncp = require("ncp").ncp;
 const { rimrafSync } = require("rimraf");
 const { validateFilesPresent } = require("../scripts/util");
 const { ALL_TARGETS, TARGET_TO_LANCEDB } = require("./utils/targets");
-const { fork } = require("child_process");
 const {
   installAndCopyNodeModules,
 } = require("../extensions/vscode/scripts/install-copy-nodemodule");
@@ -202,8 +201,8 @@ async function buildWithEsbuild() {
   for (const target of targets) {
     buildBinaryPromises.push(bundleBinary(target));
   }
-  await Promise.all(buildBinaryPromises).catch(() => {
-    console.error("[error] Failed to build binaries");
+  await Promise.all(buildBinaryPromises).catch((error) => {
+    console.error("[error] Failed to build binaries", error);
     process.exit(1);
   });
   console.log("[info] All binaries built");

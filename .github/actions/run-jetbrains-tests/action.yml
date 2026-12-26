@@ -88,6 +88,11 @@ runs:
         # https://github.com/microsoft/vscode-ripgrep/issues/9#issuecomment-643965333
         GITHUB_TOKEN: ${{ inputs.ci-github-token }}
 
+    - name: Use the binary package's Node version
+      uses: actions/setup-node@v4
+      with:
+        node-version-file: binary/package.json
+
     - uses: actions/cache@v4
       id: binary-cache
       with:
