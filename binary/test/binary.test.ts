@@ -9,6 +9,7 @@ import {
   execSync,
   spawn,
 } from "node:child_process";
+import os from "os";
 import path from "path";
 import {
   CoreBinaryMessenger,
@@ -158,15 +159,14 @@ function autodetectPlatformAndArch() {
   return [platform, arch];
 }
 
-const CONTINUE_GLOBAL_DIR = path.join(__dirname, "..", ".continue");
-if (fs.existsSync(CONTINUE_GLOBAL_DIR)) {
-  fs.rmSync(CONTINUE_GLOBAL_DIR, { recursive: true, force: true });
-}
+const testDir = fs.mkdtempSync(path.join(os.tmpdir(), "continue-binary-"));
+const CONTINUE_GLOBAL_DIR = path.join(testDir, ".continue");
 fs.mkdirSync(CONTINUE_GLOBAL_DIR);
 
 describe("Test Suite", () => {
   let messenger: IMessenger<ToIdeProtocol, FromIdeProtocol>;
   let subprocess: ChildProcessWithoutNullStreams;
+  let stopped: Promise<Error> | undefined;
 
   beforeAll(async () => {
     const [platform, arch] = autodetectPlatformAndArch();
@@ -221,15 +221,16 @@ describe("Test Suite", () => {
     if (USE_TCP) {
       messenger = new CoreBinaryTcpMessenger<ToIdeProtocol, FromIdeProtocol>();
     } else {
-      try {
-        subprocess = spawn(binaryPath, {
-          env: { ...process.env, CONTINUE_GLOBAL_DIR },
+      subprocess = spawn(binaryPath, {
+        cwd: binaryDir,
+        env: { ...process.env, CONTINUE_GLOBAL_DIR },
+      });
+      stopped = new Promise((resolve) => {
+        subprocess.once("error", resolve);
+        subprocess.once("close", (code, signal) => {
+          resolve(new Error(`Core binary exited (${signal ?? code})`));
         });
-        console.log("Successfully spawned subprocess");
-      } catch (error) {
-        console.error("Error spawning subprocess:", error);
-        throw error;
-      }
+      });
 
       subprocess.stderr.on("data", (data: Buffer) => {
         console.error(`[stderr] ${data.toString()}`);
@@ -240,17 +241,9 @@ describe("Test Suite", () => {
       );
     }
 
-    const testDir = path.join(__dirname, "..", ".test");
-    if (!fs.existsSync(testDir)) {
-      fs.mkdirSync(testDir);
+    if (!USE_TCP) {
+      new BinaryIdeHandler(subprocess, new FileSystemIde(testDir));
     }
-    const ide = new FileSystemIde(testDir);
-    if (!USE_TCP && subprocess) {
-      new BinaryIdeHandler(subprocess, ide);
-    }
-
-    // Wait for core to set itself up
-    await new Promise((resolve) => setTimeout(resolve, 1000));
   });
 
   afterAll(async () => {
@@ -261,15 +254,21 @@ describe("Test Suite", () => {
       ).close();
     } else if (subprocess) {
       subprocess.kill();
-      await new Promise((resolve) => subprocess.on("close", resolve));
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await stopped;
     }
+    fs.rmSync(testDir, { recursive: true, force: true });
   });
 
   // Binary responses are wrapped in { done, content, status } by _handleLine.
   // This helper unwraps them, matching how the Kotlin CoreMessenger reads responses.
   async function request(messageType: string, data: any): Promise<any> {
-    const resp = await messenger.request(messageType as any, data);
+    const response = messenger.request(messageType as any, data);
+    const resp = stopped
+      ? await Promise.race([response, stopped])
+      : await response;
+    if (resp instanceof Error) {
+      throw resp;
+    }
     return resp?.content !== undefined ? resp.content : resp;
   }
 
@@ -292,9 +291,6 @@ describe("Test Suite", () => {
     });
 
     expect(missingFiles).toEqual([]);
-    if (missingFiles.length > 0) {
-      console.log("Missing files:", missingFiles);
-    }
   });
 
   it("should return valid config object", async () => {

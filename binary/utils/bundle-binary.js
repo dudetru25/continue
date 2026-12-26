@@ -12,7 +12,8 @@ const fs = require("fs");
 const {
   downloadSqlite,
 } = require("../../extensions/vscode/scripts/download-copy-sqlite");
-const { fork } = require("child_process");
+const { spawn } = require("child_process");
+const { exec: packageBinary } = require("@yao-pkg/pkg");
 
 async function downloadNodeSqlite(target, targetDir) {
   const [currentPlatform, currentArch] = autodetectPlatformAndArch();
@@ -47,9 +48,17 @@ async function bundleForBinary(target) {
   const targetDir = `bin/${target}`;
   fs.mkdirSync(targetDir, { recursive: true });
   console.log(`[info] Building ${target}...`);
-  execCmdSync(
-    `npx pkg --no-bytecode --public-packages "*" --public --compress GZip pkgJson/${target} --out-path ${targetDir}`,
-  );
+  await packageBinary([
+    "--no-bytecode",
+    "--public-packages",
+    "*",
+    "--public",
+    "--compress",
+    "GZip",
+    `pkgJson/${target}`,
+    "--out-path",
+    targetDir,
+  ]);
 
   // copy @lancedb to bin folders
   console.log("[info] Copying @lancedb files to bin");
@@ -68,36 +77,27 @@ async function bundleForBinary(target) {
   fs.writeFileSync(`${targetDir}/package.json`, "");
 }
 
-process.on("message", (msg) => {
-  bundleForBinary(msg.payload.target)
-    .then(() => process.send({ done: true }))
-    .catch((error) => {
-      console.error(error); // show the error in the parent process
-      process.send({ error: true });
-    });
-});
-
-/**
- * @param {string} target the platform to bundle for
- */
-async function bundleBinary(target) {
-  const child = fork(__filename, { stdio: "inherit" });
-  child.send({
-    payload: {
-      target,
-    },
+if (require.main === module) {
+  bundleForBinary(process.argv[2]).catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
   });
+}
+
+function bundleBinary(target) {
   return new Promise((resolve, reject) => {
-    child.on("message", (msg) => {
-      if (msg.error) {
-        reject();
-      } else {
+    const child = spawn(process.execPath, [__filename, target], {
+      stdio: "inherit",
+    });
+    child.once("error", reject);
+    child.once("exit", (code, signal) => {
+      if (code === 0) {
         resolve();
+      } else {
+        reject(new Error(`Packaging ${target} failed (${signal ?? code})`));
       }
     });
   });
 }
 
-module.exports = {
-  bundleBinary,
-};
+module.exports = { bundleBinary };
