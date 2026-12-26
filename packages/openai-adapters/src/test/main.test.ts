@@ -198,11 +198,7 @@ const TESTS: Omit<ModelConfig & { options?: TestConfigOptions }, "name">[] = [
   // },
 ];
 
-if (process.env.IGNORE_API_KEY_TESTS === "true") {
-  test("Skipping API key tests", () => {
-    console.log("Skipping API key tests due to IGNORE_API_KEY_TESTS being set");
-  });
-} else {
+if (process.env.IGNORE_API_KEY_TESTS !== "true") {
   TESTS.forEach((config) => {
     // Skip tests that don't have API keys configured
     if (!config.apiKey) {
